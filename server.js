@@ -1,0 +1,76 @@
+require('dotenv').config()
+const express = require('express')
+const cors = require('cors')
+const morgan = require('morgan')
+const connectDB = require('./src/config/db')
+const seedData = require('./src/seed')
+
+const app = express()
+const PORT = Number(process.env.PORT) || 5001
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://localhost:5174')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean)
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true)
+        return
+      }
+
+      callback(new Error(`Origin ${origin} is not allowed by CORS`))
+    },
+    credentials: true,
+  }),
+)
+app.use(express.json())
+app.use(morgan('dev'))
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok', message: 'Project Y API is running' })
+})
+
+app.use('/api/auth', require('./src/routes/authRoutes'))
+app.use('/api/products', require('./src/routes/productRoutes'))
+app.use('/api/orders', require('./src/routes/orderRoutes'))
+app.use('/api/admin', require('./src/routes/adminRoutes'))
+app.use('/api/cart', require('./src/routes/cartRoutes'))
+app.use('/api/coupons', require('./src/routes/couponRoutes'))
+
+const startServer = async () => {
+  const dbConnected = await connectDB()
+
+  if (dbConnected) {
+    await seedData()
+  } else {
+    console.warn('Starting server without MongoDB. Database-backed features will be unavailable.')
+  }
+
+  const listenWithFallback = (port) =>
+    new Promise((resolve, reject) => {
+      const server = app.listen(port, () => {
+        console.log(`Server running on http://localhost:${port}`)
+        resolve(server)
+      })
+
+      server.on('error', (error) => {
+        if (error.code === 'EADDRINUSE') {
+          const nextPort = Number(port) + 1
+          console.warn(`Port ${port} is busy, retrying on ${nextPort}`)
+          resolve(listenWithFallback(nextPort))
+          return
+        }
+
+        reject(error)
+      })
+    })
+
+  await listenWithFallback(PORT)
+}
+
+startServer().catch((error) => {
+  console.error('Failed to start server:', error)
+  process.exit(1)
+})
