@@ -1,7 +1,7 @@
-services:
-  abc:
-    build: ./
-    ports:
-      - "5001:5001"
-    env_file:
-      - .env  
+# services:
+#   abc:
+#     build: ./
+#     ports:
+#       - "5001:5001"
+#     env_file:
+#       - .env  
