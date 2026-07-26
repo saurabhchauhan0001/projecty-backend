@@ -6,10 +6,22 @@ const Product = require('../models/Product')
 const { requireAuth } = require('../utils/auth')
 
 const router = express.Router()
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID,
-  key_secret: process.env.RAZORPAY_KEY_SECRET,
-})
+let razorpayClient
+
+const getRazorpayClient = () => {
+  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
+    throw new Error('Razorpay keys are not configured on the backend')
+  }
+
+  if (!razorpayClient) {
+    razorpayClient = new Razorpay({
+      key_id: process.env.RAZORPAY_KEY_ID,
+      key_secret: process.env.RAZORPAY_KEY_SECRET,
+    })
+  }
+
+  return razorpayClient
+}
 
 const calculateOrderTotal = async (items = []) => {
   let total = 0
@@ -39,12 +51,8 @@ router.post('/create-order', requireAuth, async (req, res) => {
   try {
     const { items = [], shippingAddress = {} } = req.body
 
-    if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET) {
-      return res.status(500).json({ message: 'Razorpay keys are not configured on the backend' })
-    }
-
     const total = await calculateOrderTotal(items)
-    const razorpayOrder = await razorpay.orders.create({
+    const razorpayOrder = await getRazorpayClient().orders.create({
       amount: Math.round(total * 100),
       currency: 'INR',
       receipt: `order_${Date.now()}`,
