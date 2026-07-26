@@ -9,6 +9,16 @@ const router = express.Router()
 
 // Store OTPs in memory (for development - in production use Redis or database)
 const otpStore = new Map()
+const devUsers = new Map()
+
+const isDbConnected = () => User.db.readyState === 1
+
+const toAuthUser = (user) => ({
+  id: user._id?.toString?.() || user.id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+})
 
 // Create nodemailer transporter
 const createTransporter = () => {
@@ -114,17 +124,35 @@ router.post('/register', async (req, res) => {
   try {
     const { name, email, password } = req.body
     if (!name || !email || !password) return res.status(400).json({ message: 'Missing required fields' })
+    const normalizedEmail = email.toLowerCase().trim()
 
-    const exists = await User.findOne({ email })
+    if (!isDbConnected()) {
+      if (devUsers.has(normalizedEmail)) return res.status(409).json({ message: 'Email already registered' })
+
+      const hashedPassword = await bcrypt.hash(password, 10)
+      const user = {
+        id: `dev_${Date.now()}`,
+        name: name.trim(),
+        email: normalizedEmail,
+        password: hashedPassword,
+        role: 'customer',
+      }
+
+      devUsers.set(normalizedEmail, user)
+      const token = generateToken(user)
+      return res.status(201).json({ user: toAuthUser(user), token })
+    }
+
+    const exists = await User.findOne({ email: normalizedEmail })
     if (exists) return res.status(409).json({ message: 'Email already registered' })
 
     const baseUsername = name.toLowerCase().replace(/\s+/g, '_') || 'user'
     const username = `${baseUsername}_${Date.now()}`
     const hashedPassword = await bcrypt.hash(password, 10)
-    const user = await User.create({ name, username, email, password: hashedPassword })
+    const user = await User.create({ name, username, email: normalizedEmail, password: hashedPassword })
 
     const token = generateToken(user)
-    return res.status(201).json({ user: { id: user._id, name: user.name, email: user.email, role: user.role }, token })
+    return res.status(201).json({ user: toAuthUser(user), token })
   } catch (error) {
     return res.status(500).json({ message: error.message })
   }
@@ -133,14 +161,29 @@ router.post('/register', async (req, res) => {
 router.post('/login', async (req, res) => {
   try {
     const { email, password } = req.body
-    const user = await User.findOne({ email })
+    const normalizedEmail = email?.toLowerCase().trim()
+
+    if (!normalizedEmail || !password) return res.status(400).json({ message: 'Email and password are required' })
+
+    if (!isDbConnected()) {
+      const user = devUsers.get(normalizedEmail)
+      if (!user) return res.status(401).json({ message: 'Invalid credentials' })
+
+      const isValid = await bcrypt.compare(password, user.password)
+      if (!isValid) return res.status(401).json({ message: 'Invalid credentials' })
+
+      const token = generateToken(user)
+      return res.json({ user: toAuthUser(user), token })
+    }
+
+    const user = await User.findOne({ email: normalizedEmail })
     if (!user) return res.status(401).json({ message: 'Invalid credentials' })
 
     const isValid = await bcrypt.compare(password, user.password)
     if (!isValid) return res.status(401).json({ message: 'Invalid credentials' })
 
     const token = generateToken(user)
-    return res.json({ user: { id: user._id, name: user.name, email: user.email, role: user.role }, token })
+    return res.json({ user: toAuthUser(user), token })
   } catch (error) {
     return res.status(500).json({ message: error.message })
   }

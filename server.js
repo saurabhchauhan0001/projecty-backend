@@ -43,14 +43,6 @@ app.use('/api/cart', require('./src/routes/cartRoutes'))
 app.use('/api/coupons', require('./src/routes/couponRoutes'))
 
 const startServer = async () => {
-  const dbConnected = await connectDB()
-
-  if (dbConnected) {
-    await seedData()
-  } else {
-    console.warn('Starting server without MongoDB. Database-backed features will be unavailable.')
-  }
-
   const listenWithFallback = (port) =>
     new Promise((resolve, reject) => {
       const server = app.listen(port, () => {
@@ -71,6 +63,14 @@ const startServer = async () => {
     })
 
   await listenWithFallback(PORT)
+
+  const dbConnected = await connectDB()
+
+  if (dbConnected) {
+    await seedData()
+  } else {
+    console.warn('Server is running without MongoDB. Auth uses the temporary development store until MongoDB connects.')
+  }
 }
 
 startServer().catch((error) => {
