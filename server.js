@@ -7,24 +7,27 @@ const seedData = require('./src/seed')
 
 const app = express()
 const PORT = Number(process.env.PORT) || 5001
-const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173,http://localhost:5174')
+const defaultOrigins = ['http://localhost:5173', 'http://localhost:5174']
+const envOrigins = (process.env.CLIENT_URL || '')
   .split(',')
   .map((origin) => origin.trim())
   .filter(Boolean)
+const allowedOrigins = new Set([...defaultOrigins, ...envOrigins])
 
-app.use(
-  cors({
-    origin: (origin, callback) => {
-      if (!origin || allowedOrigins.includes(origin)) {
-        callback(null, true)
-        return
-      }
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.has(origin)) {
+      callback(null, true)
+      return
+    }
 
-      callback(new Error(`Origin ${origin} is not allowed by CORS`))
-    },
-    credentials: true,
-  }),
-)
+    callback(new Error(`Origin ${origin} is not allowed by CORS`))
+  },
+  credentials: true,
+}
+
+app.use(cors(corsOptions))
+app.options('*', cors(corsOptions))
 app.use(express.json())
 app.use(morgan('dev'))
 
